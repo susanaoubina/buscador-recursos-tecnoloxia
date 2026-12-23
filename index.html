@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="gl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Como decide un buscador? · Buscador de recursos de Tecnoloxía</title>
+<meta name="description" content="Minibuscador educativo dos recursos de Susana Oubiña Falcón. Mostra paso a paso como un buscador normaliza a consulta, usa un índice invertido, ordena por relevancia (BM25) e aproveita os metadatos.">
+<meta name="author" content="Susana Oubiña Falcón">
+<meta name="keywords" content="buscador, motor de busca, índice invertido, BM25, TF-IDF, metadatos, Tecnoloxía, recursos educativos abertos">
+<style>
+:root{
+  --bg:#f7f8fa; --panel:#ffffff; --ink:#1b1f24; --muted:#555f6d; --line:#d5dae1;
+  --accent:#0b5cad; --accent-soft:#e6f0fa; --mark:#ffe58a; --ok:#1d6b3a; --warn:#8a4b00;
+  --radius:10px;
+}
+*{box-sizing:border-box}
+body{margin:0;font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;background:var(--bg);color:var(--ink)}
+a{color:var(--accent)}
+:focus-visible{outline:3px solid #f0a500;outline-offset:2px}
+.skip{position:absolute;left:-999px;top:0;background:#000;color:#fff;padding:8px}
+.skip:focus{left:8px;z-index:10}
+header{background:#12324f;color:#fff;padding:20px 16px}
+header h1{margin:0 0 4px;font-size:1.6rem}
+header p{margin:0;opacity:.9;max-width:70ch}
+main{max-width:1200px;margin:0 auto;padding:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:16px}
+.search-row{display:flex;gap:8px;flex-wrap:wrap}
+.search-row input[type=search]{flex:1 1 320px;font-size:1.1rem;padding:10px 12px;border:2px solid var(--line);border-radius:8px}
+button{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer}
+button.secondary{background:#fff;color:var(--accent)}
+.examples{margin-top:8px;font-size:.95rem;color:var(--muted)}
+.examples button{padding:2px 10px;margin:2px;font-size:.9rem;background:var(--accent-soft);color:var(--accent);border-color:transparent}
+fieldset{border:1px solid var(--line);border-radius:8px;margin:12px 0 0;padding:8px 12px}
+legend{font-weight:600;padding:0 4px}
+.opts{display:flex;flex-wrap:wrap;gap:6px 18px}
+.opts label{display:flex;gap:6px;align-items:center}
+.layout{display:grid;grid-template-columns:260px 1fr;gap:16px}
+@media (max-width:860px){.layout{grid-template-columns:1fr}}
+.facet h3{font-size:1rem;margin:12px 0 4px}
+.facet label{display:flex;justify-content:space-between;gap:8px;font-size:.93rem;padding:2px 0}
+.facet .count{color:var(--muted);font-variant-numeric:tabular-nums}
+.status{font-weight:600;margin:0 0 8px}
+.suggest{background:#fff6e0;border:1px solid #f0c36d;padding:8px 12px;border-radius:8px;margin-bottom:8px}
+ol.results{list-style:none;margin:0;padding:0}
+ol.results li{border-bottom:1px solid var(--line);padding:12px 0}
+.rtitle{font-size:1.08rem;font-weight:600}
+.meta{font-size:.85rem;color:var(--muted);margin:2px 0}
+.chip{display:inline-block;background:var(--accent-soft);color:#0a3f75;border-radius:999px;padding:0 8px;margin:2px 4px 2px 0;font-size:.8rem}
+.score{float:right;font-variant-numeric:tabular-nums;font-size:.85rem;color:var(--muted)}
+mark{background:var(--mark);padding:0 1px}
+details.why summary{cursor:pointer;color:var(--accent);font-size:.9rem;margin-top:4px}
+table{border-collapse:collapse;width:100%;font-size:.88rem;margin-top:6px}
+th,td{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}
+th{background:#eef1f5}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.pipeline{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+.step{border:1px solid var(--line);border-radius:8px;padding:8px;background:#fbfcfd}
+.step h3{margin:0 0 4px;font-size:.92rem}
+.step .tokens span{display:inline-block;border:1px solid #9db7d3;border-radius:6px;padding:0 6px;margin:2px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;background:#fff}
+.step .tokens span.drop{text-decoration:line-through;opacity:.55}
+.step .tokens span.syn{border-style:dashed;border-color:#b08400}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px}
+.tabs button[aria-selected=false]{background:#fff;color:var(--accent)}
+.formula{font-family:ui-monospace,Menlo,Consolas,monospace;background:#f2f4f7;padding:8px;border-radius:6px;overflow-x:auto}
+footer{max-width:1200px;margin:0 auto;padding:8px 16px 32px;color:var(--muted);font-size:.88rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<a class="skip" href="#resultados">Ir aos resultados</a>
+<header>
+  <h1>Como decide un buscador?</h1>
+  <p>Minibuscador dos meus recursos de Tecnoloxía (webs interactivas, curso de Polos Creativos e videotutoriais). Busca e mira <strong>por dentro</strong> como normaliza a consulta, que garda no índice, como ordena os resultados e para que serven os metadatos.</p>
+</header>
+
+<main>
+<section class="panel" aria-labelledby="h-busca">
+  <h2 id="h-busca" class="sr">Busca</h2>
+  <form class="search-row" id="form" role="search">
+    <label for="q" class="sr">Que queres buscar?</label>
+    <input type="search" id="q" placeholder="Por exemplo: seguidor de liña, sensores arduino, deseño 3D…" autocomplete="off">
+    <button type="submit">Buscar</button>
+    <button type="button" class="secondary" id="limpar">Limpar</button>
+  </form>
+  <div class="examples">Proba:
+    <button type="button" data-q="seguidor de liña">seguidor de liña</button>
+    <button type="button" data-q="sensores arduino">sensores arduino</button>
+    <button type="button" data-q="inteligencia artificial">inteligencia artificial</button>
+    <button type="button" data-q="robot">robot</button>
+    <button type="button" data-q="deseño 3D">deseño 3D</button>
+    <button type="button" data-q="microbit">microbit</button>
+    <button type="button" data-q="mecanismso">mecanismso (con erro)</button>
+  </div>
+  <fieldset>
+    <legend>Como funciona o buscador (cambia e compara)</legend>
+    <div class="opts">
+      <label><input type="radio" name="modo" value="bm25" checked> Ordenar por relevancia (BM25)</label>
+      <label><input type="radio" name="modo" value="conta"> Só contar coincidencias</label>
+      <label><input type="checkbox" id="opMeta" checked> Usar os metadatos</label>
+      <label><input type="checkbox" id="opRaiz" checked> Reducir as palabras á súa raíz</label>
+      <label><input type="checkbox" id="opSin" checked> Engadir sinónimos</label>
+      <label><input type="checkbox" id="opCorr" checked> Corrixir erros de escritura</label>
+    </div>
+  </fieldset>
+</section>
+
+<section class="panel" aria-labelledby="h-proc">
+  <h2 id="h-proc" style="margin-top:0;font-size:1.15rem">1. Que fai o buscador coa túa consulta</h2>
+  <div class="pipeline" id="pipeline"><p class="meta">Escribe unha busca para ver os pasos.</p></div>
+</section>
+
+<div class="layout">
+  <aside class="panel facet" aria-labelledby="h-fac">
+    <h2 id="h-fac" style="margin-top:0;font-size:1.15rem">2. Filtrar polos metadatos</h2>
+    <p class="meta">Cada recurso ten datos sobre si mesmo (tipo, materia, nivel, ferramenta). Os filtros usan eses metadatos.</p>
+    <div id="facetas"></div>
+  </aside>
+  <section class="panel" id="resultados" aria-labelledby="h-res" tabindex="-1">
+    <h2 id="h-res" style="margin-top:0;font-size:1.15rem">3. Resultados ordenados</h2>
+    <div id="corr"></div>
+    <p class="status" id="status" aria-live="polite"></p>
+    <ol class="results" id="lista"></ol>
+  </section>
+</div>
+
+<section class="panel" aria-labelledby="h-dentro">
+  <h2 id="h-dentro" style="margin-top:0;font-size:1.15rem">4. Por dentro do buscador</h2>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" aria-selected="true" aria-controls="tab-indice" id="t-indice">Índice invertido</button>
+    <button type="button" role="tab" aria-selected="false" aria-controls="tab-formula" id="t-formula">A fórmula BM25</button>
+    <button type="button" role="tab" aria-selected="false" aria-controls="tab-meta" id="t-meta">Os metadatos</button>
+  </div>
+  <div role="tabpanel" id="tab-indice" aria-labelledby="t-indice">
+    <p>O buscador non le os recursos cada vez que buscas. Antes preparou un <strong>índice invertido</strong>: para cada palabra (xa normalizada), garda en que recursos aparece e en que campo. É como o índice alfabético ao final dun libro.</p>
+    <label for="termo">Mira unha palabra no índice: </label>
+    <input type="text" id="termo" placeholder="p. ex. sensor" style="padding:6px 8px;border:1px solid var(--line);border-radius:6px">
+    <div id="postings"></div>
+    <h3 style="font-size:1rem">As palabras máis frecuentes do índice</h3>
+    <div id="topTerms"></div>
+  </div>
+  <div role="tabpanel" id="tab-formula" aria-labelledby="t-formula" hidden>
+    <p>Para ordenar, cada recurso recibe unha puntuación. Este buscador usa <strong>BM25</strong>, o algoritmo clásico de motores como Elasticsearch ou Lucene. A ideia ten tres partes:</p>
+    <ol>
+      <li><strong>Frecuencia (tf):</strong> canto máis aparece a palabra no recurso, máis puntos, pero cada repetición suma menos ca a anterior (satura).</li>
+      <li><strong>Rareza (idf):</strong> unha palabra que aparece en poucos recursos (<em>LDR</em>) vale máis ca unha que aparece en moitos (<em>programación</em>).</li>
+      <li><strong>Lonxitude:</strong> un texto curto que contén a palabra é máis relevante ca un texto longo que a menciona de pasada.</li>
+    </ol>
+    <p class="formula">puntuación = Σ idf(t) · tf·(k1+1) / ( tf + k1·(1 − b + b·L/Lmedia) )<br>idf(t) = ln(1 + (N − df + 0,5) / (df + 0,5))&nbsp;&nbsp;&nbsp;k1 = 1,2 · b = 0,75</p>
+    <p>Aquí <em>tf</em> está <strong>ponderada por campo</strong>: unha coincidencia no título vale ×3, nas etiquetas ou metadatos ×2 e na descrición ×1. Abre «Por que aparece aquí?» en calquera resultado para ver o cálculo.</p>
+    <p>No modo «Só contar coincidencias» non hai rareza, nin lonxitude, nin pesos: só se conta cantas veces aparecen as palabras. Compara os dous modos coa mesma busca.</p>
+  </div>
+  <div role="tabpanel" id="tab-meta" aria-labelledby="t-meta" hidden>
+    <p>Os <strong>metadatos</strong> son datos sobre os datos: describen o recurso aínda que esas palabras non aparezan no seu texto. Aquí cada recurso ten:</p>
+    <table><thead><tr><th>Metadato</th><th>Exemplo</th><th>Para que serve</th></tr></thead><tbody>
+      <tr><td>Tipo</td><td>Videotutorial, Web interactiva, Curso Moodle, Rúbrica</td><td>Filtrar o formato que necesitas</td></tr>
+      <tr><td>Materia e nivel</td><td>Tecnoloxía · 2.º ESO</td><td>Atopar o adecuado para o teu grupo</td></tr>
+      <tr><td>Etiquetas</td><td>sensores, CAD, robótica</td><td>Atopar polo tema aínda que o título non o diga</td></tr>
+      <tr><td>Ferramenta</td><td>Arduino, mBlock5, FreeCAD</td><td>Buscar polo programa ou placa que tes</td></tr>
+      <tr><td>Data e licenza</td><td>2026 · CC BY-SA 4.0</td><td>Saber se está actualizado e se o podes reutilizar</td></tr>
+    </tbody></table>
+    <p>Experimento: busca <em>sensores</em> co cadro «Usar os metadatos» marcado e despois desmarcado. Sen metadatos perdes os vídeos cuxo título non di «sensor».</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p><strong>Privacidade:</strong> todo funciona no teu navegador. Non usa intelixencia artificial, non envía as túas buscas a ningún servidor e non usa cookies.</p>
+  <p>Busca en <span id="nDocs"></span> recursos propios. «Como decide un buscador?» por <strong>Susana Oubiña Falcón</strong> · IES da Illa de Arousa · licenza <a href="https://creativecommons.org/licenses/by-sa/4.0/deed.gl">CC BY-SA 4.0</a>. Os recursos enlazados manteñen a súa propia licenza.</p>
+</footer>
+
+<script type="application/json" id="catalogo">[{"titulo":"O Código de ARA","url":"https://susanaoubina.github.io/IA-para-la-sociedad/El_Codigo_de_ARA_juego_v6.html","descricion":"Xogo educativo sobre o impacto da intelixencia artificial na sociedade: decisións, ética e consecuencias da IA.","tipo":"Web interactiva","materia":"IA para a Sociedade","nivel":"4.º ESO","etiquetas":["intelixencia artificial","ética","xogo","sociedade"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":0},{"titulo":"Do texto ao número","url":"https://susanaoubina.github.io/llm/del-texto-al-numero-V4.html","descricion":"Actividades interactivas sobre como aprenden as redes neuronais a partir de textos: tokens, números e modelos de linguaxe.","tipo":"Web interactiva","materia":"IA para a Sociedade","nivel":"4.º ESO","etiquetas":["intelixencia artificial","redes neuronais","modelos de linguaxe","texto"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":1},{"titulo":"Laboratorio de convolucións","url":"https://susanaoubina.github.io/laboratorio_convoluciones/laboratorio-convoluciones-v2.html","descricion":"Filtros de convolución sobre unha imaxe ou a cámara, co cálculo de cada píxel. Todo se calcula no navegador. Úsase con imaxes de proba, nunca coa imaxe do alumnado. Adaptación do material de Ringa Tech.","tipo":"Web interactiva","materia":"IA para a Sociedade","nivel":"4.º ESO","etiquetas":["intelixencia artificial","visión artificial","imaxe","filtros"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":2},{"titulo":"Control facial para micro:bit","url":"https://susanaoubina.github.io/control-facial-microbit/","descricion":"App web que detecta xestos da cara e controla unha micro:bit por USB ou Bluetooth para mover un robot de cartón. Non identifica a ninguén; no aula úsase cunha foto impresa, unha máscara ou un debuxo.","tipo":"Web interactiva","materia":"Robótica","nivel":"ESO","etiquetas":["robótica","visión artificial","servomotores","Polos Creativos"],"ferramenta":["micro:bit","MakeCode","MediaPipe"],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":3},{"titulo":"O xogo da imitación","url":"https://susanaoubina.github.io/turing/Juego_Humano_o_Maquina.html","descricion":"Test de Turing xogable na aula: adiviñar se responde unha persoa ou unha máquina.","tipo":"Web interactiva","materia":"IA para a Sociedade","nivel":"4.º ESO","etiquetas":["intelixencia artificial","test de Turing","chatbot","xogo"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":4},{"titulo":"De ELIZA a ChatGPT","url":"https://susanaoubina.github.io/turing/Linea_tiempo_chatbots_y_tecnologia.html","descricion":"Liña do tempo dos chatbots e da tecnoloxía, desde ELIZA ata os modelos de linguaxe actuais.","tipo":"Web interactiva","materia":"IA para a Sociedade","nivel":"4.º ESO","etiquetas":["intelixencia artificial","chatbot","historia da tecnoloxía"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":5},{"titulo":"Simulador Enigma","url":"https://susanaoubina.github.io/enigma/simulador-enigma-educativo.html","descricion":"Simulador da máquina de cifrar Enigma I, con ficha para o alumnado. Funciona sen conexión.","tipo":"Web interactiva","materia":"Tecnoloxía","nivel":"ESO","etiquetas":["criptografía","cifrado","historia da tecnoloxía","simulador"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":6},{"titulo":"Escape room 360°: a conserveira dos mecanismos","url":"https://susanaoubina.github.io/conservera-mecanismos/","descricion":"Situación de aprendizaxe en 360° sobre mecanismos: poleas, engrenaxes, pancas e transmisión do movemento.","tipo":"Web interactiva","materia":"Tecnoloxía e Dixitalización","nivel":"2.º ESO","etiquetas":["mecanismos","escape room","situación de aprendizaxe","xogo"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":7},{"titulo":"Dixitalización 4.º ESO","url":"https://susanaoubina.github.io/digitalizacion/UD1_Dispositivos_Digitales.html","descricion":"Unidade e situación de aprendizaxe de dispositivos dixitais, simulador de rede, código binario, seguridade e benestar dixital e cidadanía dixital crítica.","tipo":"Web interactiva","materia":"Dixitalización","nivel":"4.º ESO","etiquetas":["dispositivos dixitais","redes","código binario","seguridade","benestar dixital"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":8},{"titulo":"Tecnoloxía e Dixitalización 2.º ESO","url":"https://susanaoubina.github.io/tecnologia-y-digitalizacion-2eso/estructuras-2ESO-v3.html","descricion":"Unidades de estruturas, mecanismos e proceso tecnolóxico, con actividades puntuables, rúbrica de auto e coavaliación, rúbrica da memoria técnica e guía didáctica.","tipo":"Web interactiva","materia":"Tecnoloxía e Dixitalización","nivel":"2.º ESO","etiquetas":["estruturas","mecanismos","proceso tecnolóxico","avaliación"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":9},{"titulo":"Infografías de optativas","url":"https://susanaoubina.github.io/optativas-ies/infografia_IA_4ESO.html","descricion":"Catro infografías para orientar a elección das materias optativas do departamento de Tecnoloxía.","tipo":"Web interactiva","materia":"Orientación","nivel":"3.º e 4.º ESO","etiquetas":["optativas","orientación","infografía"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":10},{"titulo":"Eclipse total do 12/08/2026 en Castro Carboeiro","url":"https://susanaoubina.github.io/eclipse/eclipse_castro_carboeiro.html","descricion":"Guía interactiva para observar o eclipse: conta atrás, horarios dos contactos, acimut e altura do Sol, normas de seguridade con lentes ISO 12312-2 e lista de material.","tipo":"Web interactiva","materia":"Divulgación científica","nivel":"","etiquetas":["astronomía","eclipse","seguridade","Sol"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":11},{"titulo":"Copa de Pitágoras","url":"https://susanaoubina.github.io/pitagoras/animacion_copa_pitagoras.html","descricion":"Animación e póster sobre a copa de Pitágoras e o sifón: principio de Pascal, presión e fluídos, con versión para móbil.","tipo":"Web interactiva","materia":"Tecnoloxía","nivel":"ESO","etiquetas":["hidráulica","fluídos","sifón","simulador"],"ferramenta":[],"data":"2026","ano":2026,"licenza":"CC BY-SA 4.0","id":12},{"titulo":"Modelo de calidade para recursos educativos dixitais de Tecnoloxía (MCRT)","url":"https://github.com/susanaoubina/rubrica-calidade-tecnoloxia","descricion":"Rúbrica de 14 criterios para avaliar, seleccionar e mellorar recursos dixitais de Tecnoloxía. Analiza a norma UNE 71362 e o instrumento LORI e engade criterios de seguridade, reproducibilidade, datos e IA.","tipo":"Rúbrica","materia":"Calidade de recursos","nivel":"Profesorado","etiquetas":["rúbrica","calidade","avaliación de recursos","UNE 71362"],"data":"12/2026","ano":2026,"licenza":"CC BY-SA 4.0","ferramenta":[],"id":13},{"titulo":"Polos Creativos · mBot2 de Makeblock","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-1","descricion":"Robot mBot2, placa CyberPi e sensores mBuild: material formativo, extensións para mBlock5 e proxectos co Ranger.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["robótica","sensores","Polos Creativos"],"ferramenta":["mBot2","CyberPi","mBlock5"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":14},{"titulo":"Polos Creativos · micro:bit V2","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-2","descricion":"Placa micro:bit V2 programada con MakeCode e prácticas do kit Inventor Nezha: rega de flores, porta automática, brillo dun LED e ventilador controlado por temperatura.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["robótica","sensores","programación","Polos Creativos"],"ferramenta":["micro:bit","MakeCode"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":15},{"titulo":"Polos Creativos · IoT con NodeMCU","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-3","descricion":"Placa NodeMCU e módulos Sonoff para a internet das cousas; kit IoT de agricultura para micro:bit.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["IoT","internet das cousas","domótica","Polos Creativos"],"ferramenta":["NodeMCU","micro:bit"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":16},{"titulo":"Polos Creativos · e-téxtiles","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-4","descricion":"Electrónica téxtil coa placa Crumble e a Circuit Playground Express: piano bordado, camiseta intelixente e sensores téxtiles.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["e-téxtiles","electrónica","costura","Polos Creativos"],"ferramenta":["Crumble","Circuit Playground Express"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":17},{"titulo":"Polos Creativos · Cámaras de intelixencia artificial","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-5","descricion":"Cámaras HuskyLens e Smart AI Lens con micro:bit: prácticas de seguimento de obxectos. Úsanse só con imaxes de proba ou debuxos.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["intelixencia artificial","visión artificial","Polos Creativos"],"ferramenta":["HuskyLens","Smart AI Lens","micro:bit"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":18},{"titulo":"Polos Creativos · Raspberry Pi Pico","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-6","descricion":"Placa Raspberry Pi Pico e kit Dodo Board programados en MicroPython con Thonny.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["programación","electrónica","Polos Creativos"],"ferramenta":["Raspberry Pi Pico","MicroPython","Thonny"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":19},{"titulo":"Polos Creativos · Raspberry Pi 400","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-7","descricion":"Ordenador Raspberry Pi 400 con Raspberry Pi OS: montaxe, actualización e programas como GIMP e Arduino.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["ordenador","sistema operativo","Polos Creativos"],"ferramenta":["Raspberry Pi 400"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":20},{"titulo":"Polos Creativos · Robots de primaria","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-8","descricion":"Robots para primaria: mBot1, True True, kits de Lego, MiiBot, Matatalab e VinciBot.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"Primaria","etiquetas":["robótica","primaria","Polos Creativos"],"ferramenta":["mBot1","True True","Lego Spike","MiiBot","Matatalab","VinciBot"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":21},{"titulo":"Polos Creativos · Makey Makey","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-9","descricion":"Actividades e xogos con Makey Makey e guías para educadores.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"Primaria e ESO","etiquetas":["electrónica","xogo","Polos Creativos"],"ferramenta":["Makey Makey","Scratch"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":22},{"titulo":"Polos Creativos · Cortadora láser Mr Beam","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-10","descricion":"Titorial da cortadora láser Mr Beam, deseño 2D con Inkscape, normas de seguridade e solución de problemas.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["fabricación dixital","corte láser","deseño 2D","seguridade","Polos Creativos"],"ferramenta":["Mr Beam","Inkscape"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":23},{"titulo":"Polos Creativos · Gafas de realidade virtual","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-11","descricion":"Gafas Meta Quest 2: presentación, configuración e usos da realidade virtual na educación.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["realidade virtual","Polos Creativos"],"ferramenta":["Meta Quest 2"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":24},{"titulo":"Polos Creativos · Plóter de corte e plastificadora","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-12","descricion":"Plóter de corte, impresora de tinta e plastificadora: presentación e vídeos.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["fabricación dixital","corte","Polos Creativos"],"ferramenta":["plóter"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":25},{"titulo":"Polos Creativos · ESP32 STEAMakers e ArduinoBlocks","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-13","descricion":"Prácticas con ESP32, LoRa e LoRaWAN programadas con ArduinoBlocks, con programas de exemplo e deseño 3D das bases.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["comunicacións","IoT","programación","Polos Creativos"],"ferramenta":["ESP32","ArduinoBlocks","LoRa"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":26},{"titulo":"Polos Creativos · Impresora 3D Creality K1","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-14","descricion":"Impresora 3D Creality K1: manual, cambio de filamento e solución de atascos no extrusor.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"ESO","etiquetas":["impresión 3D","fabricación dixital","Polos Creativos"],"ferramenta":["Creality K1"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":27},{"titulo":"Polos Creativos · Impresora Epson","url":"https://centros.edu.xunta.gal/iesillaarousa/aulavirtual/course/view.php?id=809#section-15","descricion":"Desembalaxe e configuración da impresora de tinta Epson.","tipo":"Curso Moodle","materia":"Robótica e Polos Creativos","nivel":"Profesorado","etiquetas":["impresora","Polos Creativos"],"ferramenta":["Epson"],"data":"2022–2026","ano":2022,"licenza":"CC BY-NC-SA 4.0","serie":"Curso «Robótica Polos Creativos»","id":28},{"titulo":"LearningML · Datos numéricos","url":"https://vimeo.com/879100011/15148f327a","descricion":"Adestrar modelos de aprendizaxe automática con LearningML. Videotutorial da serie «Machine Learning con LearningML».","tipo":"Videotutorial","materia":"IA para a Sociedade","etiquetas":["intelixencia artificial","aprendizaxe automática","machine learning"],"ferramenta":["LearningML"],"data":"10–11/2023","ano":2023,"serie":"Machine Learning con LearningML","nivel":"","licenza":"","id":29},{"titulo":"LearningML · Imaxes","url":"https://vimeo.com/879218663/eca1ce249f","descricion":"Adestrar modelos de aprendizaxe automática con LearningML. Videotutorial da serie «Machine Learning con LearningML».","tipo":"Videotutorial","materia":"IA para a Sociedade","etiquetas":["intelixencia artificial","aprendizaxe automática","machine learning"],"ferramenta":["LearningML"],"data":"10–11/2023","ano":2023,"serie":"Machine Learning con LearningML","nivel":"","licenza":"","id":30},{"titulo":"LearningML · K veciños","url":"https://vimeo.com/883168212/1849641d82","descricion":"Adestrar modelos de aprendizaxe automática con LearningML. Videotutorial da serie «Machine Learning con LearningML».","tipo":"Videotutorial","materia":"IA para a Sociedade","etiquetas":["intelixencia artificial","aprendizaxe automática","machine learning"],"ferramenta":["LearningML"],"data":"10–11/2023","ano":2023,"serie":"Machine Learning con LearningML","nivel":"","licenza":"","id":31},{"titulo":"Redes neuronais · Playground TensorFlow","url":"https://vimeo.com/1040034878/1ab209b8ea","descricion":"Como aprende unha rede neuronal. Videotutorial da serie «Redes neuronais».","tipo":"Videotutorial","materia":"IA para a Sociedade","etiquetas":["intelixencia artificial","redes neuronais"],"ferramenta":["TensorFlow Playground","Google Colab"],"data":"12/2024","ano":2024,"serie":"Redes neuronais","nivel":"","licenza":"","id":32},{"titulo":"Redes neuronais · Primeira rede en Colab","url":"https://vimeo.com/1040123503/2ca0f660b3","descricion":"Como aprende unha rede neuronal. Videotutorial da serie «Redes neuronais».","tipo":"Videotutorial","materia":"IA para a Sociedade","etiquetas":["intelixencia artificial","redes neuronais"],"ferramenta":["TensorFlow Playground","Google Colab"],"data":"12/2024","ano":2024,"serie":"Redes neuronais","nivel":"","licenza":"","id":33},{"titulo":"App Inventor · Podómetro","url":"https://vimeo.com/407492421","descricion":"Crear aplicacións para móbil con App Inventor. Videotutorial da serie «App Inventor: sensores virtuais e app de código Morse».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","apps","sensores","móbil"],"ferramenta":["App Inventor"],"data":"04/2020","ano":2020,"serie":"App Inventor: sensores virtuais e app de código Morse","nivel":"","licenza":"","id":34},{"titulo":"App Inventor · Fotogramas e texto a voz","url":"https://vimeo.com/408820646","descricion":"Crear aplicacións para móbil con App Inventor. Videotutorial da serie «App Inventor: sensores virtuais e app de código Morse».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","apps","sensores","móbil"],"ferramenta":["App Inventor"],"data":"04/2020","ano":2020,"serie":"App Inventor: sensores virtuais e app de código Morse","nivel":"","licenza":"","id":35},{"titulo":"App Inventor · Orientación","url":"https://vimeo.com/407130219","descricion":"Crear aplicacións para móbil con App Inventor. Videotutorial da serie «App Inventor: sensores virtuais e app de código Morse».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","apps","sensores","móbil"],"ferramenta":["App Inventor"],"data":"04/2020","ano":2020,"serie":"App Inventor: sensores virtuais e app de código Morse","nivel":"","licenza":"","id":36},{"titulo":"App Inventor · Morse: deseño","url":"https://vimeo.com/412658255","descricion":"Crear aplicacións para móbil con App Inventor. Videotutorial da serie «App Inventor: sensores virtuais e app de código Morse».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","apps","sensores","móbil"],"ferramenta":["App Inventor"],"data":"04/2020","ano":2020,"serie":"App Inventor: sensores virtuais e app de código Morse","nivel":"","licenza":"","id":37},{"titulo":"App Inventor · Morse: programación","url":"https://vimeo.com/412905744","descricion":"Crear aplicacións para móbil con App Inventor. Videotutorial da serie «App Inventor: sensores virtuais e app de código Morse».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","apps","sensores","móbil"],"ferramenta":["App Inventor"],"data":"04/2020","ano":2020,"serie":"App Inventor: sensores virtuais e app de código Morse","nivel":"","licenza":"","id":38},{"titulo":"App Inventor · Arquivos en Morse","url":"https://vimeo.com/410944376","descricion":"Crear aplicacións para móbil con App Inventor. Videotutorial da serie «App Inventor: sensores virtuais e app de código Morse».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","apps","sensores","móbil"],"ferramenta":["App Inventor"],"data":"04/2020","ano":2020,"serie":"App Inventor: sensores virtuais e app de código Morse","nivel":"","licenza":"","id":39},{"titulo":"App Inventor · Probar unha app","url":"https://vimeo.com/407771903/978a674826","descricion":"Crear aplicacións para móbil con App Inventor. Videotutorial da serie «App Inventor: sensores virtuais e app de código Morse».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","apps","sensores","móbil"],"ferramenta":["App Inventor"],"data":"04/2020","ano":2020,"serie":"App Inventor: sensores virtuais e app de código Morse","nivel":"","licenza":"","id":40},{"titulo":"Arduino · P1 Circuítos","url":"https://vimeo.com/476703119/41b1d1e864","descricion":"Prácticas de electrónica e programación con Arduino e mBlock5. Videotutorial da serie «Arduino con mBlock5: prácticas de taller».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["electrónica","programación","sensores","circuítos"],"ferramenta":["Arduino","mBlock5"],"data":"11/2020 – 11/2021","ano":2020,"serie":"Arduino con mBlock5: prácticas de taller","nivel":"","licenza":"","id":41},{"titulo":"Arduino · P2 LDR","url":"https://vimeo.com/477327027/5996d1def8","descricion":"Prácticas de electrónica e programación con Arduino e mBlock5. Videotutorial da serie «Arduino con mBlock5: prácticas de taller».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["electrónica","programación","sensores","circuítos"],"ferramenta":["Arduino","mBlock5"],"data":"11/2020 – 11/2021","ano":2020,"serie":"Arduino con mBlock5: prácticas de taller","nivel":"","licenza":"","id":42},{"titulo":"Arduino · P3 LED RGB","url":"https://vimeo.com/479495137/e071f52a39","descricion":"Prácticas de electrónica e programación con Arduino e mBlock5. Videotutorial da serie «Arduino con mBlock5: prácticas de taller».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["electrónica","programación","sensores","circuítos"],"ferramenta":["Arduino","mBlock5"],"data":"11/2020 – 11/2021","ano":2020,"serie":"Arduino con mBlock5: prácticas de taller","nivel":"","licenza":"","id":43},{"titulo":"Arduino · P4 NTC","url":"https://vimeo.com/482993016/8cf8f58ef9","descricion":"Prácticas de electrónica e programación con Arduino e mBlock5. Videotutorial da serie «Arduino con mBlock5: prácticas de taller».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["electrónica","programación","sensores","circuítos"],"ferramenta":["Arduino","mBlock5"],"data":"11/2020 – 11/2021","ano":2020,"serie":"Arduino con mBlock5: prácticas de taller","nivel":"","licenza":"","id":44},{"titulo":"Arduino · P5 Zumbador","url":"https://vimeo.com/483008121/7d957c22cb","descricion":"Prácticas de electrónica e programación con Arduino e mBlock5. Videotutorial da serie «Arduino con mBlock5: prácticas de taller».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["electrónica","programación","sensores","circuítos"],"ferramenta":["Arduino","mBlock5"],"data":"11/2020 – 11/2021","ano":2020,"serie":"Arduino con mBlock5: prácticas de taller","nivel":"","licenza":"","id":45},{"titulo":"Arduino · Transistor","url":"https://vimeo.com/474968166/46434d5394","descricion":"Prácticas de electrónica e programación con Arduino e mBlock5. Videotutorial da serie «Arduino con mBlock5: prácticas de taller».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["electrónica","programación","sensores","circuítos"],"ferramenta":["Arduino","mBlock5"],"data":"11/2020 – 11/2021","ano":2020,"serie":"Arduino con mBlock5: prácticas de taller","nivel":"","licenza":"","id":46},{"titulo":"Arduino · LED RGB con mBlock","url":"https://vimeo.com/650547508/f100a7b75c","descricion":"Prácticas de electrónica e programación con Arduino e mBlock5. Videotutorial da serie «Arduino con mBlock5: prácticas de taller».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["electrónica","programación","sensores","circuítos"],"ferramenta":["Arduino","mBlock5"],"data":"11/2020 – 11/2021","ano":2020,"serie":"Arduino con mBlock5: prácticas de taller","nivel":"","licenza":"","id":47},{"titulo":"mBlock5 · Bluetooth Serial","url":"https://vimeo.com/591556506/bc744a2950","descricion":"Crear e usar extensións de mBlock5. Videotutorial da serie «Extensións de mBlock5».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","extensións","sensores"],"ferramenta":["mBlock5","Arduino"],"data":"08/2021","ano":2021,"serie":"Extensións de mBlock5","nivel":"","licenza":"","id":48},{"titulo":"mBlock5 · Entrada Pull_Up","url":"https://vimeo.com/588045486/bf5deb5c2f","descricion":"Crear e usar extensións de mBlock5. Videotutorial da serie «Extensións de mBlock5».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","extensións","sensores"],"ferramenta":["mBlock5","Arduino"],"data":"08/2021","ano":2021,"serie":"Extensións de mBlock5","nivel":"","licenza":"","id":49},{"titulo":"mBlock5 · DHT11 e DHT12","url":"https://vimeo.com/582853055/16641d83e4","descricion":"Crear e usar extensións de mBlock5. Videotutorial da serie «Extensións de mBlock5».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","extensións","sensores"],"ferramenta":["mBlock5","Arduino"],"data":"08/2021","ano":2021,"serie":"Extensións de mBlock5","nivel":"","licenza":"","id":50},{"titulo":"mBlock5 · Monitor Serial","url":"https://vimeo.com/587971745/00259bc66d","descricion":"Crear e usar extensións de mBlock5. Videotutorial da serie «Extensións de mBlock5».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","extensións","sensores"],"ferramenta":["mBlock5","Arduino"],"data":"08/2021","ano":2021,"serie":"Extensións de mBlock5","nivel":"","licenza":"","id":51},{"titulo":"mBlock5 · Introdución á IA","url":"https://vimeo.com/587973178/84050e4fc6","descricion":"Crear e usar extensións de mBlock5. Videotutorial da serie «Extensións de mBlock5».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","extensións","sensores"],"ferramenta":["mBlock5","Arduino"],"data":"08/2021","ano":2021,"serie":"Extensións de mBlock5","nivel":"","licenza":"","id":52},{"titulo":"mBlock5 · Lápis","url":"https://vimeo.com/588774142/979f4fbefe","descricion":"Crear e usar extensións de mBlock5. Videotutorial da serie «Extensións de mBlock5».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","extensións","sensores"],"ferramenta":["mBlock5","Arduino"],"data":"08/2021","ano":2021,"serie":"Extensións de mBlock5","nivel":"","licenza":"","id":53},{"titulo":"mBlock5 · Música","url":"https://vimeo.com/587973887/f39d943f9c","descricion":"Crear e usar extensións de mBlock5. Videotutorial da serie «Extensións de mBlock5».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","extensións","sensores"],"ferramenta":["mBlock5","Arduino"],"data":"08/2021","ano":2021,"serie":"Extensións de mBlock5","nivel":"","licenza":"","id":54},{"titulo":"MakeCode Arcade · Invasores","url":"https://vimeo.com/496360543/77c86c19da","descricion":"Programar videoxogos con MakeCode Arcade. Videotutorial da serie «MakeCode Arcade».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","videoxogos"],"ferramenta":["MakeCode Arcade"],"data":"01–03/2021","ano":2021,"serie":"MakeCode Arcade","nivel":"","licenza":"","id":55},{"titulo":"MakeCode Arcade · Labirinto","url":"https://vimeo.com/496369919/6d83cb99b4","descricion":"Programar videoxogos con MakeCode Arcade. Videotutorial da serie «MakeCode Arcade».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","videoxogos"],"ferramenta":["MakeCode Arcade"],"data":"01–03/2021","ano":2021,"serie":"MakeCode Arcade","nivel":"","licenza":"","id":56},{"titulo":"MakeCode Arcade · Raptor Run 1","url":"https://vimeo.com/518493544/b59a7d2fb6","descricion":"Programar videoxogos con MakeCode Arcade. Videotutorial da serie «MakeCode Arcade».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","videoxogos"],"ferramenta":["MakeCode Arcade"],"data":"01–03/2021","ano":2021,"serie":"MakeCode Arcade","nivel":"","licenza":"","id":57},{"titulo":"MakeCode Arcade · Raptor Run 2","url":"https://vimeo.com/518502702/08dc72ddb0","descricion":"Programar videoxogos con MakeCode Arcade. Videotutorial da serie «MakeCode Arcade».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","videoxogos"],"ferramenta":["MakeCode Arcade"],"data":"01–03/2021","ano":2021,"serie":"MakeCode Arcade","nivel":"","licenza":"","id":58},{"titulo":"Onshape · Peza 01","url":"https://vimeo.com/499641000/a9de20ee2b","descricion":"Deseño de pezas en 3D con Onshape. Videotutorial da serie «Onshape».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["deseño 3D","CAD"],"ferramenta":["Onshape"],"data":"01/2021","ano":2021,"serie":"Onshape","nivel":"","licenza":"","id":59},{"titulo":"Onshape · Peza 02","url":"https://vimeo.com/501389763/8c3d75dd56","descricion":"Deseño de pezas en 3D con Onshape. Videotutorial da serie «Onshape».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["deseño 3D","CAD"],"ferramenta":["Onshape"],"data":"01/2021","ano":2021,"serie":"Onshape","nivel":"","licenza":"","id":60},{"titulo":"mBot2 · Evitar obstáculos","url":"https://vimeo.com/765589434/f092168ad8","descricion":"Programar o robot mBot2. Videotutorial da serie «Robot mBot2».","tipo":"Videotutorial","materia":"Robótica","etiquetas":["robótica","seguidor de liña","control proporcional","sensores"],"ferramenta":["mBot2","mBlock5"],"data":"10/2022 – 01/2023","ano":2022,"serie":"Robot mBot2","nivel":"","licenza":"","id":61},{"titulo":"mBot2 · Seguidor básico","url":"https://vimeo.com/773209285/591a522fc9","descricion":"Programar o robot mBot2. Videotutorial da serie «Robot mBot2».","tipo":"Videotutorial","materia":"Robótica","etiquetas":["robótica","seguidor de liña","control proporcional","sensores"],"ferramenta":["mBot2","mBlock5"],"data":"10/2022 – 01/2023","ano":2022,"serie":"Robot mBot2","nivel":"","licenza":"","id":62},{"titulo":"mBot2 · Seguidor mellorado","url":"https://vimeo.com/774427952/32dade4e9a","descricion":"Programar o robot mBot2. Videotutorial da serie «Robot mBot2».","tipo":"Videotutorial","materia":"Robótica","etiquetas":["robótica","seguidor de liña","control proporcional","sensores"],"ferramenta":["mBot2","mBlock5"],"data":"10/2022 – 01/2023","ano":2022,"serie":"Robot mBot2","nivel":"","licenza":"","id":63},{"titulo":"mBot2 · 1 Aspectos básicos","url":"https://vimeo.com/789409249/3b28248293","descricion":"Programar o robot mBot2. Videotutorial da serie «Robot mBot2».","tipo":"Videotutorial","materia":"Robótica","etiquetas":["robótica","seguidor de liña","control proporcional","sensores"],"ferramenta":["mBot2","mBlock5"],"data":"10/2022 – 01/2023","ano":2022,"serie":"Robot mBot2","nivel":"","licenza":"","id":64},{"titulo":"mBot2 · 2 Esqueleto","url":"https://vimeo.com/789411110/ebede23b90","descricion":"Programar o robot mBot2. Videotutorial da serie «Robot mBot2».","tipo":"Videotutorial","materia":"Robótica","etiquetas":["robótica","seguidor de liña","control proporcional","sensores"],"ferramenta":["mBot2","mBlock5"],"data":"10/2022 – 01/2023","ano":2022,"serie":"Robot mBot2","nivel":"","licenza":"","id":65},{"titulo":"mBot2 · 3 Liña branca","url":"https://vimeo.com/789413496/8c614eebd9","descricion":"Programar o robot mBot2. Videotutorial da serie «Robot mBot2».","tipo":"Videotutorial","materia":"Robótica","etiquetas":["robótica","seguidor de liña","control proporcional","sensores"],"ferramenta":["mBot2","mBlock5"],"data":"10/2022 – 01/2023","ano":2022,"serie":"Robot mBot2","nivel":"","licenza":"","id":66},{"titulo":"mBot2 · 4a Erro proporcional","url":"https://vimeo.com/789961342/5809868d7e","descricion":"Programar o robot mBot2. Videotutorial da serie «Robot mBot2».","tipo":"Videotutorial","materia":"Robótica","etiquetas":["robótica","seguidor de liña","control proporcional","sensores"],"ferramenta":["mBot2","mBlock5"],"data":"10/2022 – 01/2023","ano":2022,"serie":"Robot mBot2","nivel":"","licenza":"","id":67},{"titulo":"mBot2 · 4b Seguidor proporcional","url":"https://vimeo.com/790703283/2b47bb7d79","descricion":"Programar o robot mBot2. Videotutorial da serie «Robot mBot2».","tipo":"Videotutorial","materia":"Robótica","etiquetas":["robótica","seguidor de liña","control proporcional","sensores"],"ferramenta":["mBot2","mBlock5"],"data":"10/2022 – 01/2023","ano":2022,"serie":"Robot mBot2","nivel":"","licenza":"","id":68},{"titulo":"FreeCAD · P1","url":"https://vimeo.com/1120962598/b560c11513","descricion":"Deseño 3D e vistas en 2D con FreeCAD. Videotutorial da serie «FreeCAD 3D e 2D».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["deseño 3D","CAD","vistas","debuxo técnico"],"ferramenta":["FreeCAD"],"data":"09/2025","ano":2025,"serie":"FreeCAD 3D e 2D","nivel":"","licenza":"","id":69},{"titulo":"FreeCAD · P2","url":"https://vimeo.com/1120963693/519d60769b","descricion":"Deseño 3D e vistas en 2D con FreeCAD. Videotutorial da serie «FreeCAD 3D e 2D».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["deseño 3D","CAD","vistas","debuxo técnico"],"ferramenta":["FreeCAD"],"data":"09/2025","ano":2025,"serie":"FreeCAD 3D e 2D","nivel":"","licenza":"","id":70},{"titulo":"FreeCAD · P3","url":"https://vimeo.com/1120964313/2f4dee2b6e","descricion":"Deseño 3D e vistas en 2D con FreeCAD. Videotutorial da serie «FreeCAD 3D e 2D».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["deseño 3D","CAD","vistas","debuxo técnico"],"ferramenta":["FreeCAD"],"data":"09/2025","ano":2025,"serie":"FreeCAD 3D e 2D","nivel":"","licenza":"","id":71},{"titulo":"FreeCAD · P4","url":"https://vimeo.com/1121063044/cdde610081","descricion":"Deseño 3D e vistas en 2D con FreeCAD. Videotutorial da serie «FreeCAD 3D e 2D».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["deseño 3D","CAD","vistas","debuxo técnico"],"ferramenta":["FreeCAD"],"data":"09/2025","ano":2025,"serie":"FreeCAD 3D e 2D","nivel":"","licenza":"","id":72},{"titulo":"FreeCAD · P5","url":"https://vimeo.com/1122782976/db49548f84","descricion":"Deseño 3D e vistas en 2D con FreeCAD. Videotutorial da serie «FreeCAD 3D e 2D».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["deseño 3D","CAD","vistas","debuxo técnico"],"ferramenta":["FreeCAD"],"data":"09/2025","ano":2025,"serie":"FreeCAD 3D e 2D","nivel":"","licenza":"","id":73},{"titulo":"FreeCAD · Vistas 1","url":"https://vimeo.com/1123112797/af778de439","descricion":"Deseño 3D e vistas en 2D con FreeCAD. Videotutorial da serie «FreeCAD 3D e 2D».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["deseño 3D","CAD","vistas","debuxo técnico"],"ferramenta":["FreeCAD"],"data":"09/2025","ano":2025,"serie":"FreeCAD 3D e 2D","nivel":"","licenza":"","id":74},{"titulo":"FreeCAD · Vistas 2","url":"https://vimeo.com/1123282401/c09f0a721f","descricion":"Deseño 3D e vistas en 2D con FreeCAD. Videotutorial da serie «FreeCAD 3D e 2D».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["deseño 3D","CAD","vistas","debuxo técnico"],"ferramenta":["FreeCAD"],"data":"09/2025","ano":2025,"serie":"FreeCAD 3D e 2D","nivel":"","licenza":"","id":75},{"titulo":"Scratch · Iniciación","url":"https://vimeo.com/518004392/0fe049d0f8","descricion":"Programar con Scratch. Videotutorial da serie «Scratch».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","animación","xogos"],"ferramenta":["Scratch"],"data":"04/2020 – 03/2021","ano":2020,"serie":"Scratch","nivel":"","licenza":"","id":76},{"titulo":"Scratch · Posta ao día","url":"https://vimeo.com/520817365/27e07b7cb5","descricion":"Programar con Scratch. Videotutorial da serie «Scratch».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","animación","xogos"],"ferramenta":["Scratch"],"data":"04/2020 – 03/2021","ano":2020,"serie":"Scratch","nivel":"","licenza":"","id":77},{"titulo":"Scratch · Sensor de volume","url":"https://vimeo.com/409543262/ba16ab5278","descricion":"Programar con Scratch. Videotutorial da serie «Scratch».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","animación","xogos"],"ferramenta":["Scratch"],"data":"04/2020 – 03/2021","ano":2020,"serie":"Scratch","nivel":"","licenza":"","id":78},{"titulo":"Scratch · Saltamóntes","url":"https://vimeo.com/412137552/0d5bb1e344","descricion":"Programar con Scratch. Videotutorial da serie «Scratch».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","animación","xogos"],"ferramenta":["Scratch"],"data":"04/2020 – 03/2021","ano":2020,"serie":"Scratch","nivel":"","licenza":"","id":79},{"titulo":"Scratch · Holograma","url":"https://vimeo.com/463950466/a1fb84d88c","descricion":"Programar con Scratch. Videotutorial da serie «Scratch».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","animación","xogos"],"ferramenta":["Scratch"],"data":"04/2020 – 03/2021","ano":2020,"serie":"Scratch","nivel":"","licenza":"","id":80},{"titulo":"Scratch · Animación","url":"https://vimeo.com/477516198/a6947e0b71","descricion":"Programar con Scratch. Videotutorial da serie «Scratch».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","animación","xogos"],"ferramenta":["Scratch"],"data":"04/2020 – 03/2021","ano":2020,"serie":"Scratch","nivel":"","licenza":"","id":81},{"titulo":"Scratch · Variables","url":"https://vimeo.com/480236065/2476e6210e","descricion":"Programar con Scratch. Videotutorial da serie «Scratch».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","animación","xogos"],"ferramenta":["Scratch"],"data":"04/2020 – 03/2021","ano":2020,"serie":"Scratch","nivel":"","licenza":"","id":82},{"titulo":"Scratch · Movemento co rato","url":"https://vimeo.com/474959515/f0827a7621","descricion":"Programar con Scratch. Videotutorial da serie «Scratch».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","animación","xogos"],"ferramenta":["Scratch"],"data":"04/2020 – 03/2021","ano":2020,"serie":"Scratch","nivel":"","licenza":"","id":83},{"titulo":"Scratch · Importar sprites","url":"https://vimeo.com/408365949","descricion":"Programar con Scratch. Videotutorial da serie «Scratch».","tipo":"Videotutorial","materia":"Tecnoloxía","etiquetas":["programación","animación","xogos"],"ferramenta":["Scratch"],"data":"04/2020 – 03/2021","ano":2020,"serie":"Scratch","nivel":"","licenza":"","id":84},{"titulo":"Ofimática e web · Índice en Word","url":"https://vimeo.com/549430128/3dd07d3027","descricion":"Ofimática, deseño web e uso do entorno virtual. Videotutorial da serie «Ofimática, web e entorno virtual».","tipo":"Videotutorial","materia":"Dixitalización","etiquetas":["ofimática","web","entorno virtual"],"ferramenta":["Word","Writer","folla de cálculo","HTML5","CSS","EVA"],"data":"05/2020 – 06/2023","ano":2020,"serie":"Ofimática, web e entorno virtual","nivel":"","licenza":"","id":85},{"titulo":"Ofimática e web · Factura en folla de cálculo","url":"https://vimeo.com/419508704/6220fffe18","descricion":"Ofimática, deseño web e uso do entorno virtual. Videotutorial da serie «Ofimática, web e entorno virtual».","tipo":"Videotutorial","materia":"Dixitalización","etiquetas":["ofimática","web","entorno virtual"],"ferramenta":["Word","Writer","folla de cálculo","HTML5","CSS","EVA"],"data":"05/2020 – 06/2023","ano":2020,"serie":"Ofimática, web e entorno virtual","nivel":"","licenza":"","id":86},{"titulo":"Ofimática e web · Índice en Writer","url":"https://vimeo.com/700378553/7406f19e0a","descricion":"Ofimática, deseño web e uso do entorno virtual. Videotutorial da serie «Ofimática, web e entorno virtual».","tipo":"Videotutorial","materia":"Dixitalización","etiquetas":["ofimática","web","entorno virtual"],"ferramenta":["Word","Writer","folla de cálculo","HTML5","CSS","EVA"],"data":"05/2020 – 06/2023","ano":2020,"serie":"Ofimática, web e entorno virtual","nivel":"","licenza":"","id":87},{"titulo":"Ofimática e web · HTML5 e CSS","url":"https://vimeo.com/717785390/2d31a810cb","descricion":"Ofimática, deseño web e uso do entorno virtual. Videotutorial da serie «Ofimática, web e entorno virtual».","tipo":"Videotutorial","materia":"Dixitalización","etiquetas":["ofimática","web","entorno virtual"],"ferramenta":["Word","Writer","folla de cálculo","HTML5","CSS","EVA"],"data":"05/2020 – 06/2023","ano":2020,"serie":"Ofimática, web e entorno virtual","nivel":"","licenza":"","id":88},{"titulo":"Ofimática e web · Enviar un correo","url":"https://vimeo.com/470680456/d2bc0a63ce","descricion":"Ofimática, deseño web e uso do entorno virtual. Videotutorial da serie «Ofimática, web e entorno virtual».","tipo":"Videotutorial","materia":"Dixitalización","etiquetas":["ofimática","web","entorno virtual"],"ferramenta":["Word","Writer","folla de cálculo","HTML5","CSS","EVA"],"data":"05/2020 – 06/2023","ano":2020,"serie":"Ofimática, web e entorno virtual","nivel":"","licenza":"","id":89},{"titulo":"Ofimática e web · Copia de seguridade en EVA","url":"https://vimeo.com/837096585/068a2f6043","descricion":"Ofimática, deseño web e uso do entorno virtual. Videotutorial da serie «Ofimática, web e entorno virtual».","tipo":"Videotutorial","materia":"Dixitalización","etiquetas":["ofimática","web","entorno virtual"],"ferramenta":["Word","Writer","folla de cálculo","HTML5","CSS","EVA"],"data":"05/2020 – 06/2023","ano":2020,"serie":"Ofimática, web e entorno virtual","nivel":"","licenza":"","id":90}]</script>
+<script>
+"use strict";
+const DOCS = JSON.parse(document.getElementById("catalogo").textContent);
+
+/* ---------- 1. Normalización ---------- */
+const STOP = new Set(("a o os as un unha uns unhas de do da dos das en no na nos nas e ou que con co coa cos coas por para ao aos á ás se sen su sus seu súa " +
+  "el la los las del al y es é como sobre sin mais máis este esta estes estas iso isto ese esa un una unos unas lo le les me te mi tu").split(" ").map(s => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")));
+function sinAcentos(s){ return s.normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+function tokens(texto){
+  return sinAcentos(texto.toLowerCase()).replace(/micro:bit/g, "microbit").match(/[a-z0-9ñ]+/g) || [];
+}
+function raiz(t){
+  if (t.length > 5 && t.endsWith("es")) return t.slice(0, -2);
+  if (t.length > 3 && t.endsWith("s")) return t.slice(0, -1);
+  return t;
+}
+const SINONIMOS = {
+  ia: ["intelixencia", "artificial"], intelixencia: ["ia"], inteligencia: ["intelixencia"],
+  robot: ["robotica"], robotica: ["robot"], cad: ["3d", "deseno"], deseno: ["cad"], diseno: ["deseno"],
+  programacion: ["codigo"], codigo: ["programacion"], juego: ["xogo"], xogo: ["videoxogo"], videoxogo: ["xogo"],
+  red: ["rede"], rede: ["red"], electronica: ["circuito"], circuito: ["electronica"], chatbot: ["chatgpt", "eliza"],
+  impresion: ["impresora"], impresora: ["impresion"], laser: ["corte"], ml: ["machine", "learning"]
+};
+
+/* ---------- 2. Índice invertido ---------- */
+const PESOS = { titulo: 3, etiquetas: 2, meta: 2, descricion: 1 };
+const CAMPOS_META = ["etiquetas", "meta"];
+function camposDoc(d){
+  return {
+    titulo: d.titulo,
+    etiquetas: (d.etiquetas || []).join(" "),
+    meta: [d.tipo, d.materia, d.nivel, (d.ferramenta || []).join(" "), d.serie || ""].join(" "),
+    descricion: d.descricion
+  };
+}
+function construirIndice(usarRaiz){
+  const idx = new Map();            // termo -> Map(docId -> {campo: conta})
+  const lonx = [];                  // lonxitude por doc e campo
+  DOCS.forEach(d => {
+    const c = camposDoc(d); const L = {};
+    for (const campo in c){
+      const tk = tokens(c[campo]).filter(t => !STOP.has(t)).map(t => usarRaiz ? raiz(t) : t);
+      L[campo] = tk.length;
+      tk.forEach(t => {
+        if (!idx.has(t)) idx.set(t, new Map());
+        const p = idx.get(t); if (!p.has(d.id)) p.set(d.id, {});
+        const e = p.get(d.id); e[campo] = (e[campo] || 0) + 1;
+      });
+    }
+    lonx[d.id] = L;
+  });
+  return { idx, lonx };
+}
+const INDICES = { true: construirIndice(true), false: construirIndice(false) };
+
+/* ---------- 3. Corrección (distancia de Levenshtein) ---------- */
+function lev(a, b){
+  const m = a.length, n = b.length; if (Math.abs(m - n) > 2) return 9;
+  let prev = Array.from({length: n + 1}, (_, j) => j);
+  for (let i = 1; i <= m; i++){
+    const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[n];
+}
+function corrixir(t, idx){
+  let mellor = null, md = 3, mdf = 0;
+  for (const [term, p] of idx){
+    if (term.length < 3) continue;
+    const d = lev(t, term);
+    if (d < md || (d === md && p.size > mdf)){ md = d; mellor = term; mdf = p.size; }
+  }
+  return md <= 2 ? mellor : null;
+}
+
+/* ---------- 4. Puntuación ---------- */
+const K1 = 1.2, B = 0.75;
+function opcions(){
+  return {
+    modo: document.querySelector("input[name=modo]:checked").value,
+    meta: document.getElementById("opMeta").checked,
+    raiz: document.getElementById("opRaiz").checked,
+    sin: document.getElementById("opSin").checked,
+    corr: document.getElementById("opCorr").checked
+  };
+}
+function procesarConsulta(q, op){
+  const {idx} = INDICES[op.raiz];
+  const orixinais = tokens(q);
+  const pasos = { orixinais, normal: orixinais.slice(), sen: [], raices: [], correccions: [], sinonimos: [] };
+  const utiles = orixinais.filter(t => { const s = STOP.has(t); if (s) pasos.sen.push(t); return !s; });
+  let termos = utiles.map(t => op.raiz ? raiz(t) : t);
+  pasos.raices = termos.slice();
+  if (op.corr){
+    termos = termos.map(t => {
+      if (idx.has(t)) return t;
+      const c = corrixir(t, idx);
+      if (c){ pasos.correccions.push([t, c]); return c; }
+      return t;
+    });
+  }
+  const consulta = termos.map(t => ({ t, peso: 1, orixe: "consulta" }));
+  if (op.sin){
+    termos.forEach(t => (SINONIMOS[t] || []).forEach(s => {
+      const r = op.raiz ? raiz(s) : s;
+      if (!termos.includes(r) && !consulta.some(x => x.t === r)){ consulta.push({ t: r, peso: 0.5, orixe: "sinónimo de " + t }); pasos.sinonimos.push([t, r]); }
+    }));
+  }
+  return { consulta, pasos };
+}
+function puntuar(consulta, op){
+  const {idx, lonx} = INDICES[op.raiz];
+  const pesos = Object.assign({}, PESOS);
+  if (!op.meta) CAMPOS_META.forEach(c => pesos[c] = 0);
+  const N = DOCS.length;
+  const Ld = DOCS.map(d => Object.keys(pesos).reduce((s, c) => s + pesos[c] * (lonx[d.id][c] || 0), 0));
+  const Lmed = Ld.reduce((a, b) => a + b, 0) / N;
+  const res = new Map();
+  consulta.forEach(({t, peso, orixe}) => {
+    const p = idx.get(t); if (!p) return;
+    const dfUtil = [...p.entries()].filter(([, e]) => Object.keys(e).some(c => pesos[c] > 0)).length;
+    if (!dfUtil) return;
+    const idf = Math.log(1 + (N - dfUtil + 0.5) / (dfUtil + 0.5));
+    p.forEach((e, id) => {
+      let tf = 0, tfBruto = 0;
+      for (const c in e){ tf += pesos[c] * e[c]; if (pesos[c] > 0) tfBruto += e[c]; }
+      if (tf === 0) return;
+      let contrib;
+      if (op.modo === "conta") contrib = tfBruto * peso;
+      else contrib = peso * idf * (tf * (K1 + 1)) / (tf + K1 * (1 - B + B * Ld[id] / Lmed));
+      if (!res.has(id)) res.set(id, { score: 0, detalle: [] });
+      const r = res.get(id); r.score += contrib;
+      r.detalle.push({ t, orixe, campos: e, tf, idf, contrib });
+    });
+  });
+  return res;
+}
+
+/* ---------- 5. Facetas ---------- */
+const FACETAS = [
+  { id: "tipo", nome: "Tipo", val: d => [d.tipo] },
+  { id: "materia", nome: "Materia", val: d => [d.materia] },
+  { id: "nivel", nome: "Nivel", val: d => d.nivel ? [d.nivel] : [] },
+  { id: "ferramenta", nome: "Ferramenta", val: d => d.ferramenta || [] }
+];
+const sel = {}; FACETAS.forEach(f => sel[f.id] = new Set());
+function pasaFacetas(d, excepto){
+  return FACETAS.every(f => f.id === excepto || !sel[f.id].size || f.val(d).some(v => sel[f.id].has(v)));
+}
+
+/* ---------- 6. Pintar ---------- */
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function resaltar(texto, termos, op){
+  return esc(texto).replace(/[A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9:]+/g, w => {
+    let t = sinAcentos(w.toLowerCase()).replace("micro:bit", "microbit");
+    if (op.raiz) t = raiz(t);
+    return termos.has(t) ? "<mark>" + w + "</mark>" : w;
+  });
+}
+function pintarPipeline(q, pasos, op){
+  if (!q.trim()){ $("pipeline").innerHTML = '<p class="meta">Escribe unha busca para ver os pasos.</p>'; return; }
+  const span = (arr, cls) => arr.map(t => `<span class="${cls||""}">${esc(t)}</span>`).join("") || "<em>—</em>";
+  const stopSpans = pasos.normal.map(t => `<span class="${pasos.sen.includes(t) ? "drop" : ""}">${esc(t)}</span>`).join("");
+  $("pipeline").innerHTML = `
+    <div class="step"><h3>a) O que escribiches</h3><div>${esc(q)}</div></div>
+    <div class="step"><h3>b) Minúsculas, sen acentos e en palabras</h3><div class="tokens">${span(pasos.orixinais)}</div></div>
+    <div class="step"><h3>c) Fóra palabras baleiras</h3><div class="tokens">${stopSpans}</div></div>
+    <div class="step"><h3>d) Raíz da palabra ${op.raiz ? "" : "(desactivado)"}</h3><div class="tokens">${span(pasos.raices)}</div></div>
+    <div class="step"><h3>e) Corrección ${op.corr ? "" : "(desactivada)"}</h3><div class="tokens">${pasos.correccions.length ? pasos.correccions.map(([a,b]) => `<span class="drop">${esc(a)}</span>→<span>${esc(b)}</span>`).join(" ") : "<em>sen cambios</em>"}</div></div>
+    <div class="step"><h3>f) Sinónimos engadidos ${op.sin ? "(valen a metade)" : "(desactivado)"}</h3><div class="tokens">${pasos.sinonimos.length ? pasos.sinonimos.map(([a,b]) => `<span class="syn" title="sinónimo de ${esc(a)}">${esc(b)}</span>`).join("") : "<em>ningún</em>"}</div></div>`;
+}
+function pintarFacetas(base){
+  $("facetas").innerHTML = FACETAS.map(f => {
+    const cont = new Map();
+    base.filter(d => pasaFacetas(d, f.id)).forEach(d => f.val(d).forEach(v => cont.set(v, (cont.get(v) || 0) + 1)));
+    sel[f.id].forEach(v => { if (!cont.has(v)) cont.set(v, 0); });
+    const vals = [...cont.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "gl"));
+    if (!vals.length) return "";
+    return `<div role="group" aria-labelledby="fh-${f.id}"><h3 id="fh-${f.id}">${f.nome}</h3>` + vals.map(([v, n], i) =>
+      `<label><span><input type="checkbox" data-f="${f.id}" value="${esc(v)}" ${sel[f.id].has(v) ? "checked" : ""}> ${esc(v)}</span><span class="count">${n}</span></label>`).join("") + "</div>";
+  }).join("");
+}
+function pintarDetalle(r, op){
+  const filas = r.detalle.sort((a, b) => b.contrib - a.contrib).map(x => {
+    const campos = Object.entries(x.campos).map(([c, n]) => `${c} ×${n}`).join(", ");
+    return `<tr><td>${esc(x.t)}${x.orixe !== "consulta" ? ` <small>(${esc(x.orixe)})</small>` : ""}</td><td>${esc(campos)}</td>` +
+      (op.modo === "bm25" ? `<td class="num">${x.tf}</td><td class="num">${x.idf.toFixed(2)}</td>` : "") +
+      `<td class="num">${x.contrib.toFixed(2)}</td></tr>`;
+  }).join("");
+  const cab = op.modo === "bm25" ? "<th>Palabra</th><th>Onde aparece</th><th class=num>tf ponderada</th><th class=num>idf (rareza)</th><th class=num>Puntos</th>"
+                                 : "<th>Palabra</th><th>Onde aparece</th><th class=num>Coincidencias</th>";
+  return `<details class="why"><summary>Por que aparece aquí?</summary><table><thead><tr>${cab}</tr></thead><tbody>${filas}</tbody></table></details>`;
+}
+function buscar(){
+  const q = $("q").value, op = opcions();
+  const { consulta, pasos } = procesarConsulta(q, op);
+  pintarPipeline(q, pasos, op);
+  $("corr").innerHTML = pasos.correccions.length
+    ? `<div class="suggest">Buscouse <strong>${esc(pasos.correccions.map(c => c[1]).join(", "))}</strong> en lugar de <strong>${esc(pasos.correccions.map(c => c[0]).join(", "))}</strong>, porque esa palabra non estaba no índice.</div>` : "";
+  let base, res = null;
+  if (consulta.length){
+    res = puntuar(consulta, op);
+    base = [...res.keys()].map(id => DOCS[id]);
+  } else base = DOCS.slice();
+  pintarFacetas(base);
+  let lista = base.filter(d => pasaFacetas(d));
+  if (res) lista.sort((a, b) => res.get(b.id).score - res.get(a.id).score || b.ano - a.ano);
+  else lista.sort((a, b) => b.ano - a.ano || a.titulo.localeCompare(b.titulo, "gl"));
+  const marcar = new Set(consulta.map(c => c.t));
+  $("status").textContent = consulta.length
+    ? `${lista.length} resultado${lista.length === 1 ? "" : "s"} para «${q.trim()}»` + (op.modo === "conta" ? " (modo: só contar coincidencias)" : " (ordenados por BM25)")
+    : (q.trim() ? "Só escribiches palabras baleiras. Mostro todos os recursos." : `${lista.length} recursos. Escribe unha busca para ordenalos por relevancia.`);
+  $("lista").innerHTML = lista.slice(0, 40).map((d, i) => {
+    const r = res && res.get(d.id);
+    const chips = [d.tipo, d.materia, d.nivel, ...(d.ferramenta || [])].filter(Boolean).map(v => `<span class="chip">${esc(v)}</span>`).join("");
+    return `<li>${r ? `<span class="score">${r.score.toFixed(2)} puntos</span>` : ""}
+      <div class="rtitle">${i + 1}. <a href="${esc(d.url)}" target="_blank" rel="noopener">${resaltar(d.titulo, marcar, op)}</a></div>
+      <div class="meta">${chips} · ${esc(d.data)}${d.licenza ? " · " + esc(d.licenza) : ""}${d.serie && d.tipo === "Videotutorial" ? " · serie «" + esc(d.serie) + "»" : ""}</div>
+      <div>${resaltar(d.descricion, marcar, op)}</div>
+      ${d.etiquetas && d.etiquetas.length ? `<div class="meta">Etiquetas: ${resaltar(d.etiquetas.join(", "), marcar, op)}</div>` : ""}
+      ${r ? pintarDetalle(r, op) : ""}</li>`;
+  }).join("") + (lista.length > 40 ? `<li class="meta">… e ${lista.length - 40} máis. Usa os filtros para afinar.</li>` : "");
+  if (consulta.length && !lista.length) $("lista").innerHTML = "<li>Non hai resultados. Proba con outras palabras, activa os sinónimos ou quita filtros.</li>";
+}
+function pintarIndice(){
+  const op = opcions(), {idx} = INDICES[op.raiz];
+  const top = [...idx.entries()].map(([t, p]) => [t, p.size]).sort((a, b) => b[1] - a[1]).slice(0, 24);
+  $("topTerms").innerHTML = `<table><thead><tr><th>Palabra</th><th class=num>Recursos (df)</th><th>Palabra</th><th class=num>Recursos (df)</th></tr></thead><tbody>` +
+    Array.from({length: 12}, (_, i) => `<tr><td>${esc(top[i][0])}</td><td class=num>${top[i][1]}</td><td>${esc(top[i+12][0])}</td><td class=num>${top[i+12][1]}</td></tr>`).join("") + "</tbody></table>" +
+    `<p class="meta">O índice ten ${idx.size} palabras distintas. As máis frecuentes valen menos en BM25 porque distinguen pouco.</p>`;
+  const v = $("termo").value.trim();
+  if (!v){ $("postings").innerHTML = ""; return; }
+  let t = sinAcentos(v.toLowerCase()); if (op.raiz) t = raiz(t);
+  const p = idx.get(t);
+  if (!p){ $("postings").innerHTML = `<p>A palabra <strong>${esc(t)}</strong> non está no índice.</p>`; return; }
+  const N = DOCS.length, idf = Math.log(1 + (N - p.size + 0.5) / (p.size + 0.5));
+  $("postings").innerHTML = `<p><strong>${esc(t)}</strong> aparece en ${p.size} de ${N} recursos · idf = ${idf.toFixed(2)}</p><table><thead><tr><th>Recurso</th><th>Campos onde aparece</th></tr></thead><tbody>` +
+    [...p.entries()].slice(0, 30).map(([id, e]) => `<tr><td>${esc(DOCS[id].titulo)}</td><td>${esc(Object.entries(e).map(([c, n]) => c + " ×" + n).join(", "))}</td></tr>`).join("") + "</tbody></table>";
+}
+
+/* ---------- 7. Eventos ---------- */
+$("nDocs").textContent = DOCS.length;
+$("form").addEventListener("submit", e => { e.preventDefault(); buscar(); $("resultados").focus(); });
+$("q").addEventListener("input", () => buscar());
+$("limpar").addEventListener("click", () => { $("q").value = ""; FACETAS.forEach(f => sel[f.id].clear()); buscar(); $("q").focus(); });
+document.querySelectorAll(".examples button").forEach(b => b.addEventListener("click", () => { $("q").value = b.dataset.q; buscar(); }));
+document.querySelectorAll("fieldset input").forEach(i => i.addEventListener("change", () => { buscar(); pintarIndice(); }));
+$("facetas").addEventListener("change", e => {
+  const c = e.target; if (!c.dataset.f) return;
+  c.checked ? sel[c.dataset.f].add(c.value) : sel[c.dataset.f].delete(c.value); buscar();
+});
+$("termo").addEventListener("input", pintarIndice);
+const tabs = [...document.querySelectorAll("[role=tab]")];
+tabs.forEach((t, i) => {
+  t.addEventListener("click", () => activarTab(t));
+  t.addEventListener("keydown", e => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft"){
+      const n = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length]; activarTab(n); n.focus();
+    }
+  });
+});
+function activarTab(t){
+  tabs.forEach(x => { const on = x === t; x.setAttribute("aria-selected", on); x.tabIndex = on ? 0 : -1; $(x.getAttribute("aria-controls")).hidden = !on; });
+}
+const qs = new URLSearchParams(location.search).get("q"); if (qs) $("q").value = qs;
+buscar(); pintarIndice();
+</script>
+</body>
+</html>
