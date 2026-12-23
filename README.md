@@ -51,6 +51,8 @@ Os metadatos permiten atopar un recurso aínda que as palabras buscadas non este
 
 ## Actividades para o alumnado
 
+A secuencia completa, con sesións, atención á diversidade, rúbrica de avaliación e ficha de catalogación, está na **[situación de aprendizaxe «Quen move os fíos da busca?»](situacion-aprendizaxe.md)**.
+
 1. **Por que gaña este?** Busca *seguidor de liña* e abre «Por que aparece aquí?» nos tres primeiros. Que palabra dá máis puntos e por que?
 2. **Contar non é ordenar.** Busca *sensores arduino* nos dous modos. Que cambia na orde? Que palabra é máis rara (idf máis alta)?
 3. **O valor dos metadatos.** Busca *sensores* con e sen metadatos. Que recursos desaparecen? Que metadatos lle engadirías a un recurso para que se atope mellor?
